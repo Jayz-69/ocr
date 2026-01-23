@@ -137,13 +137,13 @@ app_license = "mit"
 # ---------------
 # Hook on document methods and events
 
-# doc_events = {
-# 	"*": {
-# 		"on_update": "method",
-# 		"on_cancel": "method",
-# 		"on_trash": "method"
-# 	}
-# }
+doc_events = {
+    "Invoice Ocr": {
+        "after_insert": "ocr.invoice_ocr_utils.handle_pdf_on_insert"
+    }
+}
+
+
 
 # Scheduled Tasks
 # ---------------

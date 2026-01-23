@@ -4,12 +4,115 @@ import json
 import base64
 import os
 import tempfile
-
+import re   # ← ✅ ADDED
+from datetime import datetime
 from frappe.utils.file_manager import get_file
 from frappe.utils.background_jobs import enqueue
+from frappe.utils.file_manager import get_file
+from pdf2image import convert_from_bytes
+import io
 
 
-QWEN_URL = "http://192.168.22.194:11434/api/generate"
+QWEN_URL = "http://192.168.22.63:11434/api/generate"
+
+
+def handle_pdf_on_insert(doc, method=None):
+    if not doc.upload_file:
+        return
+
+    if not doc.upload_file.lower().endswith(".pdf"):
+        return
+
+    # -----------------------------
+    # Get PDF bytes
+    # -----------------------------
+    file_doc = get_file(doc.upload_file)
+    pdf_bytes = file_doc[1]
+
+    # -----------------------------
+    # Convert PDF → images
+    # -----------------------------
+    pages = convert_from_bytes(pdf_bytes)
+
+    created_docs = []
+
+    for i, page in enumerate(pages):
+        img_buffer = io.BytesIO()
+        page.save(img_buffer, format="PNG")
+        img_buffer.seek(0)
+
+        # Save image as file in frappe
+        file_name = f"{doc.name}_page_{i+1}.png"
+
+        new_file = frappe.get_doc({
+            "doctype": "File",
+            "file_name": file_name,
+            "is_private": 1,
+            "content": img_buffer.read()
+        }).insert(ignore_permissions=True)
+
+        # -----------------------------
+        # Create new Invoice OCR doc
+        # -----------------------------
+        new_doc = frappe.new_doc("Invoice Ocr")
+        new_doc.upload_file = new_file.file_url
+        new_doc.insert(ignore_permissions=True)
+
+        created_docs.append(new_doc.name)
+
+    frappe.db.commit()
+
+    frappe.msgprint(
+        f"PDF contained {len(created_docs)} pages. "
+        f"Created {len(created_docs)} Invoice OCR records."
+    )
+
+    # 🔥 UX FIX — send user back to list
+    frappe.local.response["type"] = "redirect"
+    frappe.local.response["location"] = "/app/invoice-ocr"
+
+# =========================================================
+# JSON RECOVERY HELPER  ✅ ADDED
+# =========================================================
+
+def extract_first_json(text):
+    """
+    Extract the first JSON object from model output.
+    Used when model adds explanations around JSON.
+    """
+    if not text:
+        return None
+
+    match = re.search(r"\{[\s\S]*\}", text)
+    if match:
+        return match.group(0)
+
+    return None
+
+
+def normalize_date(date_str):
+    """
+    Convert any OCR date format to YYYY-MM-DD for MariaDB/Frappe
+    """
+    if not date_str:
+        return None
+
+    formats = [
+        "%d.%m.%Y",      # 28.10.2019
+        "%d-%m-%Y",      # 17-02-2021
+        "%d-%b-%Y",      # 21-Oct-2023
+        "%d/%m/%Y",      # 21/10/2023
+        "%Y-%m-%d",      # already correct
+    ]
+
+    for fmt in formats:
+        try:
+            return datetime.strptime(date_str, fmt).strftime("%Y-%m-%d")
+        except ValueError:
+            continue
+
+    return None
+
 
 
 # =========================================================
@@ -57,8 +160,10 @@ def run_ocr_job(docname):
     try:
         data = call_qwen_vision(file_path)
     except Exception as e:
-        # stop job cleanly
-        frappe.log_error(str(e), "OCR DEBUG - OCR FAILED")
+        frappe.log_error(
+            message=str(e),
+            title="OCR DEBUG - OCR FAILED"
+        )
         return
 
     frappe.log_error(
@@ -71,17 +176,22 @@ def run_ocr_job(docname):
 
     frappe.log_error("Applying data completed", "OCR DEBUG - Apply Done")
 
-    # IMPORTANT: ignore link validation
     doc.flags.ignore_links = True
+    doc.flags.ignore_mandatory = True
     doc.save(ignore_permissions=True)
-
     frappe.db.commit()
 
     frappe.log_error("Document saved successfully", "OCR DEBUG - Save Success")
 
+    frappe.publish_realtime(
+        event="invoice_ocr_done",
+        message=doc.name,
+        user=doc.owner
+    )
+
 
 # =========================================================
-# OCR CALL
+# OCR CALL  (JSON SAFE)
 # =========================================================
 
 def call_qwen_vision(img_path):
@@ -119,24 +229,22 @@ def call_qwen_vision(img_path):
         If missing, use "" or 0.
         JSON only.
         """,
-                "images": [b64_image]
-            }
+        "images": [b64_image]
+    }
 
     frappe.log_error(payload["prompt"], "OCR DEBUG - Prompt Sent")
 
     try:
-        response = requests.post(
-            QWEN_URL,
-            json=payload,
-            timeout=120
-        )
+        response = requests.post(QWEN_URL, json=payload)
         raw = response.json()
-    except requests.exceptions.Timeout:
-        frappe.throw("OCR timed out. Please retry or upload a smaller image.")
     except Exception as e:
-        frappe.throw(f"OCR HTTP error: {str(e)}")
+        frappe.log_error(
+            message=str(e),
+            title="OCR DEBUG - HTTP ERROR"
+        )
+        frappe.throw("OCR HTTP error. Check OCR server connectivity.")
 
-    # log raw response (trim if huge)
+    # ---------- Log raw response (trimmed) ----------
     raw_preview = json.dumps(raw, indent=2)
     if len(raw_preview) > 4000:
         raw_preview = raw_preview[:4000] + "\n...TRUNCATED..."
@@ -145,19 +253,35 @@ def call_qwen_vision(img_path):
 
     text = (raw.get("response") or "").strip()
 
-    if not text.startswith("{"):
-        frappe.throw("OCR failed. Model returned invalid (non-JSON) output.")
+    frappe.log_error(text[:4000], "OCR DEBUG - Raw Text Output")
 
+    # =====================================================
+    # JSON VALIDATION + RECOVERY  ✅ CORE FIX
+    # =====================================================
+
+    # 1️⃣ Try direct JSON parse
     try:
         parsed = json.loads(text)
+        return parsed
+    except Exception:
+        pass
+
+    # 2️⃣ Try extracting JSON block
+    json_text = extract_first_json(text)
+
+    if not json_text:
+        frappe.throw("OCR failed: No JSON found in model output.")
+
+    try:
+        parsed = json.loads(json_text)
     except Exception as e:
-        frappe.throw(f"OCR JSON parse failed: {str(e)}")
+        frappe.throw(f"OCR JSON parse failed after recovery: {str(e)}")
 
     return parsed
 
 
 # =========================================================
-# APPLY DATA (NO LINK FIELDS)
+# APPLY DATA
 # =========================================================
 
 def apply_extracted_data(doc, data):
@@ -165,7 +289,6 @@ def apply_extracted_data(doc, data):
 
     doc.extracted_data = json.dumps(data, indent=2)
 
-    # IMPORTANT: vendor_name must be DATA field
     doc.vendor_name = data.get("vendor_name", "")
     doc.invoice_no = data.get("invoice_no", "")
     doc.invoice_date = data.get("invoice_date", "")
@@ -185,3 +308,42 @@ def apply_extracted_data(doc, data):
         f"{len(data.get('items', []))} item rows added",
         "OCR DEBUG - Items Applied"
     )
+
+# =========================================================
+# CREATE PURCHASE INVOICE (CALLED FROM JS)
+# =========================================================
+
+@frappe.whitelist()
+def create_purchase_invoice_from_ocr(docname):
+    doc = frappe.get_doc("Invoice Ocr", docname)
+
+    # If already created, stop
+    if doc.purchase_invoice:
+        frappe.throw(f"Purchase Invoice {doc.purchase_invoice} already created.")
+
+    pi = frappe.new_doc("Purchase Invoice")
+    pi.supplier = doc.vendor_name
+    pi.bill_no = doc.invoice_no
+    pi.bill_date = frappe.utils.getdate(doc.invoice_date)
+    pi.set_posting_time = 1
+
+    for row in doc.item:
+        pi.append("items", {
+            "item_code": row.description,
+            "qty": row.quantity or 1,
+            "rate": row.unit_price or 0,
+            "state": row.state  # your new field
+        })
+
+    pi.insert(ignore_permissions=True)
+
+    # 🔥 THE IMPORTANT PART
+    doc.purchase_invoice = pi.name
+    doc.save(ignore_permissions=True)
+
+    frappe.db.commit()
+
+    return {
+        "pi_name": pi.name,
+        "message": f"Purchase Invoice {pi.name} created successfully."
+    }

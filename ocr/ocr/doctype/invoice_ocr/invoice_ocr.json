@@ -12,7 +12,9 @@
   "invoice_date",
   "total_amount",
   "item",
+  "item_info",
   "column_break_spbv",
+  "purchase_invoice",
   "uploaded_file",
   "extracted_data"
  ],
@@ -68,12 +70,26 @@
    "fieldname": "ocr_section",
    "fieldtype": "Section Break",
    "label": "OCR"
+  },
+  {
+   "fieldname": "item_info",
+   "fieldtype": "HTML",
+   "hidden": 1,
+   "label": "Item Info",
+   "read_only": 1
+  },
+  {
+   "fieldname": "purchase_invoice",
+   "fieldtype": "Link",
+   "label": "Purchase Invoice",
+   "options": "Purchase Invoice",
+   "read_only": 1
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2025-12-18 12:16:13.236687",
+ "modified": "2026-01-23 15:07:49.310635",
  "modified_by": "Administrator",
  "module": "Ocr",
  "name": "Invoice Ocr",
