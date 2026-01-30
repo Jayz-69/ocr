@@ -4,7 +4,7 @@ import json
 import base64
 import os
 import tempfile
-import re   # ← ✅ ADDED
+import re
 from datetime import datetime
 from frappe.utils.file_manager import get_file
 from frappe.utils.background_jobs import enqueue
@@ -13,7 +13,8 @@ from pdf2image import convert_from_bytes
 import io
 
 
-QWEN_URL = "http://192.168.22.63:11434/api/generate"
+QWEN_URL = "http://192.168.26.97:11434/api/generate"
+
 
 
 def handle_pdf_on_insert(doc, method=None):
@@ -66,10 +67,6 @@ def handle_pdf_on_insert(doc, method=None):
         f"PDF contained {len(created_docs)} pages. "
         f"Created {len(created_docs)} Invoice OCR records."
     )
-
-    # 🔥 UX FIX — send user back to list
-    frappe.local.response["type"] = "redirect"
-    frappe.local.response["location"] = "/app/invoice-ocr"
 
 # =========================================================
 # JSON RECOVERY HELPER  ✅ ADDED
@@ -189,7 +186,6 @@ def run_ocr_job(docname):
         user=doc.owner
     )
 
-
 # =========================================================
 # OCR CALL  (JSON SAFE)
 # =========================================================
@@ -233,6 +229,7 @@ def call_qwen_vision(img_path):
     }
 
     frappe.log_error(payload["prompt"], "OCR DEBUG - Prompt Sent")
+
 
     try:
         response = requests.post(QWEN_URL, json=payload)
@@ -293,6 +290,8 @@ def apply_extracted_data(doc, data):
     doc.invoice_no = data.get("invoice_no", "")
     doc.invoice_date = data.get("invoice_date", "")
     doc.total_amount = data.get("total_amount", 0)
+    doc.purchase_order = data.get("purchase_order", "")
+    doc.purchase_reciept = data.get("purchase_receipt", "")
 
     doc.set("item", [])
 
@@ -332,7 +331,9 @@ def create_purchase_invoice_from_ocr(docname):
             "item_code": row.description,
             "qty": row.quantity or 1,
             "rate": row.unit_price or 0,
-            "state": row.state  # your new field
+            "state": row.state,
+            "purchase_order": doc.purchase_order,
+            "purchase_receipt": doc.purchase_receipt
         })
 
     pi.insert(ignore_permissions=True)

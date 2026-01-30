@@ -13,6 +13,8 @@
   "total_amount",
   "item",
   "item_info",
+  "purchase_order",
+  "purchase_receipt",
   "column_break_spbv",
   "purchase_invoice",
   "uploaded_file",
@@ -84,12 +86,26 @@
    "label": "Purchase Invoice",
    "options": "Purchase Invoice",
    "read_only": 1
+  },
+  {
+   "description": "(Select if there is any corresponding PO against this supplier)",
+   "fieldname": "purchase_order",
+   "fieldtype": "Link",
+   "label": "Purchase Order",
+   "options": "Purchase Order"
+  },
+  {
+   "description": "(Select if there is any corresponding PR against this supplier)",
+   "fieldname": "purchase_receipt",
+   "fieldtype": "Link",
+   "label": "Purchase Receipt",
+   "options": "Purchase Receipt"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-01-23 15:07:49.310635",
+ "modified": "2026-01-28 18:45:26.690377",
  "modified_by": "Administrator",
  "module": "Ocr",
  "name": "Invoice Ocr",

@@ -1,13 +1,30 @@
 frappe.ui.form.on("Invoice Ocr", {
     refresh(frm) {
+        frm.set_query("purchase_order", function() {
+            return {
+                filters: {
+                    "supplier": frm.doc.vendor_name,
+                    "status": ["in", ["To Bill", "To Receive and Bill"]]
+                }
+            };
+        });
 
+
+        frm.set_query("purchase_receipt", function() {
+            return {
+                filters: {
+                    "supplier": frm.doc.vendor_name,
+                    "status": ["in", ["To Bill", "Partly Billed"]]
+                }
+            };
+        });
         // --------------------------------------------------
         // CLEAR ACTIONS
         // --------------------------------------------------
         frm.clear_custom_buttons("Actions");
 
         // --------------------------------------------------
-        // EXTRACT DATA BUTTON + TOAST
+        // EXTRACT DATA BUTTON + TOAST (IMAGES ONLY)
         // --------------------------------------------------
         if (
             !frm.is_new() &&
@@ -22,8 +39,9 @@ frappe.ui.form.on("Invoice Ocr", {
                     freeze: true,
                     freeze_message: "Extracting invoice...",
                     callback() {
-                        frappe.show_alert({
-                            message: "OCR Triggered",
+                        frappe.msgprint({
+                            title: "OCR Triggered",
+                            message: "Please refresh after some time",
                             indicator: "green"
                         });
                     }
@@ -51,7 +69,7 @@ frappe.ui.form.on("Invoice Ocr", {
                                     supplier_name: frm.doc.vendor_name
                                 });
                             },
-                            "Actions"
+                            "Create Missing"
                         );
                     } else {
                         frm.set_df_property("vendor_name", "description", "");
@@ -83,7 +101,7 @@ frappe.ui.form.on("Invoice Ocr", {
                                 message: "Purchase Invoice created",
                                 indicator: "green"
                             });
-                            frm.reload_doc(); // hides button after creation
+                            frm.reload_doc();
                         }
                     }
                 });
@@ -93,8 +111,10 @@ frappe.ui.form.on("Invoice Ocr", {
 });
 
 
+
+
 // ==================================================
-// HANDLE MISSING ITEMS
+// HANDLE MISSING ITEMS (UNCHANGED)
 // ==================================================
 function handle_missing_items(frm) {
 
@@ -140,7 +160,7 @@ function handle_missing_items(frm) {
                         is_stock_item: 0
                     });
                 },
-                "Actions"
+                "Create Missing"
             );
         });
     });
