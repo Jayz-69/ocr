@@ -16,6 +16,7 @@
   "purchase_order",
   "purchase_receipt",
   "column_break_spbv",
+  "ocr_status",
   "purchase_invoice",
   "uploaded_file",
   "extracted_data"
@@ -100,12 +101,19 @@
    "fieldtype": "Link",
    "label": "Purchase Receipt",
    "options": "Purchase Receipt"
+  },
+  {
+   "default": "Pending",
+   "fieldname": "ocr_status",
+   "fieldtype": "Select",
+   "label": "OCR Status",
+   "options": "Pending\nIn-Progress\nCompleted\nFailed"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "links": [],
- "modified": "2026-01-28 18:45:26.690377",
+ "modified": "2026-02-10 17:45:30.180401",
  "modified_by": "Administrator",
  "module": "Ocr",
  "name": "Invoice Ocr",

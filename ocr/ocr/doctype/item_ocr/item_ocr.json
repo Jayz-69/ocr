@@ -46,15 +46,14 @@
    "fieldname": "state",
    "fieldtype": "Link",
    "label": "State",
-   "options": "State",
-   "reqd": 1
+   "options": "State"
   }
  ],
  "grid_page_length": 50,
  "index_web_pages_for_search": 1,
  "istable": 1,
  "links": [],
- "modified": "2026-01-28 10:47:55.932015",
+ "modified": "2026-02-13 11:50:06.669487",
  "modified_by": "Administrator",
  "module": "Ocr",
  "name": "Item Ocr",

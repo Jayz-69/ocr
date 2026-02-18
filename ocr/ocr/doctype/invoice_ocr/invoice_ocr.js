@@ -1,121 +1,64 @@
 frappe.ui.form.on("Invoice Ocr", {
+
+    before_workflow_action: async (frm) => {
+
+        // -------------------------------
+        // Extract Data
+        // -------------------------------
+        if (frm.selected_workflow_action === "Extract Data") {
+
+            if (frm.doc.ocr_status !== "Pending") {
+                frappe.msgprint("OCR already processed or in progress.");
+                frappe.throw("Stop");
+            }
+
+            await frappe.call({
+                method: "ocr.invoice_ocr_utils.extract_data",
+                args: { docname: frm.doc.name }
+            });
+
+            frappe.show_alert("OCR started in background");
+        }
+
+        
+
+        // -------------------------------
+        // OCR Failed → Draft
+        // -------------------------------
+        if (frm.selected_workflow_action === "OCR Failed: Re-extraction Needed") {
+
+            await frappe.call({
+                method: "ocr.invoice_ocr_utils.reset_ocr_status",
+                args: { docname: frm.doc.name }
+            });
+
+            frappe.show_alert("OCR status reset to Pending");
+        }
+
+        // -------------------------------
+        // Create Purchase Invoice
+        // -------------------------------
+        if (frm.selected_workflow_action === "Create Purchase Invoice") {
+
+            await frappe.call({
+                method: "ocr.invoice_ocr_utils.create_purchase_invoice_from_ocr",
+                args: { docname: frm.doc.name }
+            });
+
+            await frm.reload_doc();
+            frappe.show_alert("Purchase Invoice created");
+        }
+    },
+
     refresh(frm) {
-        frm.set_query("purchase_order", function() {
-            return {
-                filters: {
-                    "supplier": frm.doc.vendor_name,
-                    "status": ["in", ["To Bill", "To Receive and Bill"]]
-                }
-            };
-        });
-
-
-        frm.set_query("purchase_receipt", function() {
-            return {
-                filters: {
-                    "supplier": frm.doc.vendor_name,
-                    "status": ["in", ["To Bill", "Partly Billed"]]
-                }
-            };
-        });
-        // --------------------------------------------------
-        // CLEAR ACTIONS
-        // --------------------------------------------------
-        frm.clear_custom_buttons("Actions");
-
-        // --------------------------------------------------
-        // EXTRACT DATA BUTTON + TOAST (IMAGES ONLY)
-        // --------------------------------------------------
-        if (
-            !frm.is_new() &&
-            frm.doc.upload_file &&
-            !frm.doc.extracted_data &&
-            !frm.doc.upload_file.toLowerCase().endsWith(".pdf")
-        ) {
-            frm.add_custom_button("Extract Data", () => {
-                frappe.call({
-                    method: "ocr.invoice_ocr_utils.extract_data",
-                    args: { docname: frm.doc.name },
-                    freeze: true,
-                    freeze_message: "Extracting invoice...",
-                    callback() {
-                        frappe.msgprint({
-                            title: "OCR Triggered",
-                            message: "Please refresh after some time",
-                            indicator: "green"
-                        });
-                    }
-                });
-            });
-        }
-
-        // --------------------------------------------------
-        // SUPPLIER CHECK → BUTTON IN ACTIONS
-        // --------------------------------------------------
-        if (frm.doc.vendor_name) {
-            frappe.db.exists("Supplier", frm.doc.vendor_name)
-                .then(exists => {
-                    if (!exists) {
-                        frm.set_df_property(
-                            "vendor_name",
-                            "description",
-                            "<span style='color:red'>Supplier does not exist.</span>"
-                        );
-
-                        frm.add_custom_button(
-                            `Create Supplier: ${frm.doc.vendor_name}`,
-                            () => {
-                                frappe.new_doc("Supplier", {
-                                    supplier_name: frm.doc.vendor_name
-                                });
-                            },
-                            "Create Missing"
-                        );
-                    } else {
-                        frm.set_df_property("vendor_name", "description", "");
-                    }
-                });
-        }
-
-        // --------------------------------------------------
-        // ITEMS CHECK
-        // --------------------------------------------------
         handle_missing_items(frm);
-
-        // --------------------------------------------------
-        // CREATE PURCHASE INVOICE (TOP BUTTON)
-        // --------------------------------------------------
-        if (
-            frm.doc.workflow_state === "Approved" &&
-            !frm.doc.purchase_invoice
-        ) {
-            frm.add_custom_button("Create Purchase Invoice", () => {
-                frappe.call({
-                    method: "ocr.invoice_ocr_utils.create_purchase_invoice_from_ocr",
-                    args: { docname: frm.doc.name },
-                    freeze: true,
-                    freeze_message: "Creating Purchase Invoice...",
-                    callback(r) {
-                        if (r.message) {
-                            frappe.show_alert({
-                                message: "Purchase Invoice created",
-                                indicator: "green"
-                            });
-                            frm.reload_doc();
-                        }
-                    }
-                });
-            });
-        }
     }
 });
 
 
-
-
-// ==================================================
-// HANDLE MISSING ITEMS (UNCHANGED)
-// ==================================================
+// --------------------------------------------------
+// Missing items helper (unchanged)
+// --------------------------------------------------
 function handle_missing_items(frm) {
 
     frm.set_df_property("item_info", "hidden", 1);
@@ -148,20 +91,5 @@ function handle_missing_items(frm) {
                 `• ${frappe.utils.escape_html(item)} does not exist`
             ).join("<br><br>")
         );
-
-        missing_items.forEach(item_name => {
-            frm.add_custom_button(
-                `Create Item: ${item_name}`,
-                () => {
-                    frappe.new_doc("Item", {
-                        item_code: item_name,
-                        item_name: item_name,
-                        stock_uom: "Nos",
-                        is_stock_item: 0
-                    });
-                },
-                "Create Missing"
-            );
-        });
     });
 }
